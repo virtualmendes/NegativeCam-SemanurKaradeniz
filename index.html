@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Negatif Renk Kamerası</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #000;
+      color: #fff;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    }
+    .wrap {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      grid-template-rows: 1fr auto;
+    }
+    #videoWrap {
+      position: relative;
+      overflow: hidden;
+      background: #000;
+    }
+    video {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: invert(1); /* tam renk karşıtlığı */
+    }
+    .controls {
+      padding: 16px;
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      align-items: center;
+      background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.7) 30%, rgba(0,0,0,.9) 100%);
+    }
+    button {
+      appearance: none;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 18px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #000;
+      background: #fff;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    #hint {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 16px;
+      background: rgba(0,0,0,.5);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 14px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .4s ease;
+    }
+    .showHint #hint { opacity: 1; }
+    .topbar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      padding: env(safe-area-inset-top) 16px 8px 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      background: linear-gradient(180deg, rgba(0,0,0,.7), rgba(0,0,0,0));
+      pointer-events: none;
+    }
+    .brand { font-weight: 700; letter-spacing: .2px; }
+    .status { font-size: 13px; opacity: .85; }
+    .sr {
+      position: absolute !important;
+      width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app">
+    <div id="videoWrap">
+      <div class="topbar">
+        <div class="brand">Negatif Renk Kamerası</div>
+        <div class="status" id="status">Hazır</div>
+      </div>
+      <video id="v" playsinline autoplay muted></video>
+      <div id="hint">Tabloya tutun: Renkler <strong>negatif</strong> gösteriliyor</div>
+    </div>
+
+    <div class="controls">
+      <button id="startBtn">Kamerayı Aç (Negatif)</button>
+      <button id="flipBtn" title="Ön/Arka Kamera Değiştir" disabled>Ön/Arka</button>
+      <button id="flashBtn" title="El feneri (desteklenen cihazlarda)" disabled>Flaş</button>
+      <button id="fullscreenBtn" title="Tam Ekran">Tam Ekran</button>
+    </div>
+  </div>
+
+  <script>
+    const v = document.getElementById('v');
+    const startBtn = document.getElementById('startBtn');
+    const flipBtn = document.getElementById('flipBtn');
+    const flashBtn = document.getElementById('flashBtn');
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
+    const statusEl = document.getElementById('status');
+    const app = document.getElementById('app');
+    let stream = null;
+    let currentFacing = 'environment';
+    let track = null;
+
+    function setStatus(t) { statusEl.textContent = t; }
+    function showHint() {
+      app.classList.add('showHint');
+      setTimeout(() => app.classList.remove('showHint'), 3000);
+    }
+
+    async function startCamera(facingMode='environment') {
+      stopCamera();
+      setStatus('Kamera açılıyor…');
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        }
+      };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        v.srcObject = stream;
+        await v.play();
+        track = stream.getVideoTracks()[0];
+        startBtn.disabled = true;
+        flipBtn.disabled = false;
+        setStatus('Negatif filtre aktif');
+        showHint();
+        // flash desteği kontrolü (Android bazı cihazlarda)
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.torch) {
+          flashBtn.disabled = false;
+        } else {
+          flashBtn.disabled = true;
+        }
+      } catch (err) {
+        console.error(err);
+        setStatus('Kamera açılamadı: ' + err.message);
+      }
+    }
+
+    function stopCamera() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      startBtn.disabled = false;
+      flipBtn.disabled = true;
+      flashBtn.disabled = true;
+    }
+
+    startBtn.addEventListener('click', () => startCamera(currentFacing));
+
+    flipBtn.addEventListener('click', async () => {
+      currentFacing = currentFacing === 'environment' ? 'user' : 'environment';
+      await startCamera(currentFacing);
+    });
+
+    flashBtn.addEventListener('click', async () => {
+      if (!track) return;
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (!caps.torch) return;
+      const settings = track.getSettings ? track.getSettings() : {};
+      const on = !settings.torch;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: on }] });
+      } catch (e) {
+        console.warn('Torch not supported:', e);
+      }
+    });
+
+    fullscreenBtn.addEventListener('click', () => {
+      const el = document.documentElement;
+      if (!document.fullscreenElement) {
+        el.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    // iOS Safari’de otomatik izin için kullanıcı etkileşimi gerekiyor;
+    // bu yüzden sayfa yüklenince değil, butonla başlatıyoruz.
+  </script>
+</body>
+</html>
